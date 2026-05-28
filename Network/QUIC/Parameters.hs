@@ -70,6 +70,8 @@ pattern RetrySourceConnectionId         :: Key
 pattern RetrySourceConnectionId          = Key 0x10
 pattern VersionInformation              :: Key
 pattern VersionInformation               = Key 0x11
+pattern MaxDatagramFrameSize            :: Key
+pattern MaxDatagramFrameSize             = Key 0x20
 pattern Grease                          :: Key
 pattern Grease                           = Key 0xff
 pattern GreaseQuicBit                   :: Key
@@ -98,6 +100,16 @@ data Parameters = Parameters
     , grease :: Maybe ByteString
     , greaseQuicBit :: Bool
     , versionInformation :: Maybe VersionInfo
+    , -- | RFC 9221 (QUIC DATAGRAM): the maximum size of a DATAGRAM
+      -- frame this endpoint will accept, in bytes. 'Nothing' (the
+      -- default) means the parameter is not emitted in the TLS
+      -- Extension carrying the QUIC transport parameters; the peer
+      -- treats absence as "QUIC DATAGRAM unsupported" and refuses any
+      -- session that requires it (notably WebTransport, which mandates
+      -- DATAGRAM at the QUIC layer). 'Just 65527' is the practical max
+      -- per RFC 9221 §3 (the upper bound on UDP datagram payload that
+      -- still leaves room for QUIC packet overhead).
+      maxDatagramFrameSize :: Maybe Int
     }
     deriving (Eq, Show)
 
@@ -125,6 +137,7 @@ baseParameters =
         , grease = Nothing
         , greaseQuicBit = False
         , versionInformation = Nothing
+        , maxDatagramFrameSize = Nothing
         }
 
 decInt :: ByteString -> Int
@@ -205,6 +218,8 @@ fromParameterList kvs = foldl' update params kvs
         x{greaseQuicBit = True}
     update x (VersionInformation, v) =
         x{versionInformation = toVersionInfo v}
+    update x (MaxDatagramFrameSize, v) =
+        x{maxDatagramFrameSize = Just (decInt v)}
     update x _ = x
 
 diff
@@ -256,6 +271,7 @@ toParameterList p =
         , diff p greaseQuicBit GreaseQuicBit (const "")
         , diff p grease Grease fromJust
         , diff p versionInformation VersionInformation fromVersionInfo
+        , diff p maxDatagramFrameSize MaxDatagramFrameSize (encInt . fromJust)
         ]
 
 encSRT :: Maybe StatelessResetToken -> ByteString
@@ -289,7 +305,7 @@ decodeParameterList bs = unsafeDupablePerformIO $ withReadBuffer bs (`go` id)
 -- | An example parameters obsoleted in the near future.
 --
 -- >>> defaultParameters
--- Parameters {originalDestinationConnectionId = Nothing, maxIdleTimeout = 30000, statelessResetToken = Nothing, maxUdpPayloadSize = 2048, initialMaxData = 16777216, initialMaxStreamDataBidiLocal = 262144, initialMaxStreamDataBidiRemote = 262144, initialMaxStreamDataUni = 262144, initialMaxStreamsBidi = 64, initialMaxStreamsUni = 3, ackDelayExponent = 3, maxAckDelay = 25, disableActiveMigration = False, preferredAddress = Nothing, activeConnectionIdLimit = 5, initialSourceConnectionId = Nothing, retrySourceConnectionId = Nothing, grease = Nothing, greaseQuicBit = True, versionInformation = Nothing}
+-- Parameters {originalDestinationConnectionId = Nothing, maxIdleTimeout = 30000, statelessResetToken = Nothing, maxUdpPayloadSize = 2048, initialMaxData = 16777216, initialMaxStreamDataBidiLocal = 262144, initialMaxStreamDataBidiRemote = 262144, initialMaxStreamDataUni = 262144, initialMaxStreamsBidi = 64, initialMaxStreamsUni = 3, ackDelayExponent = 3, maxAckDelay = 25, disableActiveMigration = False, preferredAddress = Nothing, activeConnectionIdLimit = 5, initialSourceConnectionId = Nothing, retrySourceConnectionId = Nothing, grease = Nothing, greaseQuicBit = True, versionInformation = Nothing, maxDatagramFrameSize = Nothing}
 defaultParameters :: Parameters
 defaultParameters =
     baseParameters
